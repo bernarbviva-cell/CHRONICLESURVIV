@@ -2,13 +2,19 @@ import type { GameState, Boss, GameEvent, Item, OwnedNpc, NpcTemplate } from "./
 import { SKILLS, ITEMS, NPC_POOL, EVENT_TEMPLATES, BOSS_NAMES, DUNGEONS } from "./data";
 
 export const TICK_INTERVAL = 1000;
-export const BASE_LEVEL_CHANCE = 1 / 200;   // 5× faster than before — passive play feels alive
+export const BASE_LEVEL_CHANCE = 1 / 200;
 export const BASE_DROP_CHANCE = 8 / 100;
-export const SCAVENGE_COOLDOWN_BASE = 30000; // 30s base, -5s per scavengerPack tier
+export const SCAVENGE_COOLDOWN_BASE = 20000; // 20s auto-scavenge base, reduced by pack tier
+
 export const UPGRADE_COSTS: Record<string, number[]> = {
-  survivorEdge:  [25,  75,  200],
-  scavengerPack: [50,  150, 400],
-  lookoutPost:   [40,  120, 300],
+  survivorEdge:    [25,   75,   200],
+  scavengerPack:   [50,   150,  400],
+  lookoutPost:     [40,   120,  300],
+  goldVault:       [30,   90,   250],
+  raidEfficiency:  [60,   180,  500],
+  allyBond:        [45,   135,  350],
+  bossHunter:      [35,   100,  280],
+  rallyPoint:      [25,   70,   200],
 };
 
 export function computeTickChance(state: GameState): number {
@@ -18,7 +24,7 @@ export function computeTickChance(state: GameState): number {
     if (skill?.effect.tickBonus) bonus += skill.effect.tickBonus;
   }
   const prestigeBonus = state.prestigeBonus.tickBonus;
-  const upgradeBonus = (state.upgrades?.survivorEdge ?? 0) * 0.0002;
+  const upgradeBonus = (state.upgrades?.survivorEdge ?? 0) * 0.00002; // nerfed 1/10
   return Math.min(BASE_LEVEL_CHANCE * (1 + bonus) + prestigeBonus + upgradeBonus, 0.5);
 }
 
@@ -28,20 +34,29 @@ export function computeDropChance(state: GameState): number {
     const skill = SKILLS.find((s) => s.id === skillId);
     if (skill?.effect.dropBonus) bonus += skill.effect.dropBonus;
   }
-  const upgradeBonus = (state.upgrades?.lookoutPost ?? 0) * 0.05;
+  const upgradeBonus = (state.upgrades?.lookoutPost ?? 0) * 0.005; // nerfed 1/10
   return Math.min(BASE_DROP_CHANCE * (1 + bonus) + upgradeBonus, 0.9);
 }
 
 export function computeScavengeCooldown(state: GameState): number {
-  return Math.max(10000, SCAVENGE_COOLDOWN_BASE - (state.upgrades?.scavengerPack ?? 0) * 5000);
+  // Each pack tier shaves 2s off (nerfed from 5s)
+  return Math.max(8000, SCAVENGE_COOLDOWN_BASE - (state.upgrades?.scavengerPack ?? 0) * 2000);
 }
 
 export function computeScavengeRewards(state: GameState): { levels: number; gold: number; tickets: number } {
-  const packMult = 1 + (state.upgrades?.scavengerPack ?? 0) * 0.2;
-  const levels = 1 + Math.floor((state.upgrades?.scavengerPack ?? 0) * 0.5);
-  const gold = Math.floor((5 + Math.random() * 10) * packMult * state.prestigeBonus.multiplier);
-  const tickets = Math.random() < 0.25 + (state.upgrades?.scavengerPack ?? 0) * 0.05 ? 1 : 0;
-  return { levels, gold, tickets };
+  const packMult = 1 + (state.upgrades?.scavengerPack ?? 0) * 0.02; // nerfed 1/10
+  const gold = Math.floor((3 + Math.random() * 7) * packMult * state.prestigeBonus.multiplier);
+  const tickets = Math.random() < 0.15 + (state.upgrades?.scavengerPack ?? 0) * 0.02 ? 1 : 0;
+  return { levels: 1, gold, tickets };
+}
+
+export function computeRaidDuration(state: GameState, baseDuration: number): number {
+  const eff = 1 - (state.upgrades?.raidEfficiency ?? 0) * 0.1;
+  return Math.max(5000, Math.floor(baseDuration * eff));
+}
+
+export function computeAllyBondMult(state: GameState): number {
+  return [1, 1.2, 1.5, 2.0][state.upgrades?.allyBond ?? 0] ?? 1;
 }
 
 export function computePlayerStats(state: GameState) {

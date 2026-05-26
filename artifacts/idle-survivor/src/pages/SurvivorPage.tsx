@@ -17,19 +17,52 @@ const UPGRADE_INFO: {
     key: "survivorEdge",
     icon: "🔪",
     name: "Survivor's Edge",
-    desc: (t) => `Passive level speed +${t * 2}% → ${(t + 1) * 2}%`,
+    desc: (t) => `Tick speed +${(t * 0.002).toFixed(3)}% → ${((t + 1) * 0.002).toFixed(3)}%`,
   },
   {
     key: "scavengerPack",
     icon: "🎒",
     name: "Scavenger's Pack",
-    desc: (t) => `Scavenge rewards +${t * 20}% → ${(t + 1) * 20}%, cooldown -5s`,
+    desc: (t) => `Scavenge rewards +${t * 2}% → ${(t + 1) * 2}%, cooldown -2s`,
   },
   {
     key: "lookoutPost",
     icon: "🏗️",
     name: "Lookout Post",
-    desc: (t) => `Item drop rate +${t * 5}% → ${(t + 1) * 5}%`,
+    desc: (t) => `Item drop rate +${(t * 0.5).toFixed(1)}% → ${((t + 1) * 0.5).toFixed(1)}%`,
+  },
+  {
+    key: "goldVault",
+    icon: "💰",
+    name: "Gold Vault",
+    desc: (t) => `Passive +${t + 1} gold per second`,
+  },
+  {
+    key: "raidEfficiency",
+    icon: "⚡",
+    name: "Raid Efficiency",
+    desc: (t) => `Raid duration -${(t + 1) * 10}%`,
+  },
+  {
+    key: "allyBond",
+    icon: "🤝",
+    name: "Ally Bond",
+    desc: (t) => {
+      const mults = ["x1.0", "x1.2", "x1.5", "x2.0"];
+      return `Ally gift chance ${mults[t]} → ${mults[t + 1]}`;
+    },
+  },
+  {
+    key: "bossHunter",
+    icon: "👹",
+    name: "Boss Hunter",
+    desc: (t) => `Boss spawn rate +${((t + 1) * 0.3).toFixed(1)}%`,
+  },
+  {
+    key: "rallyPoint",
+    icon: "📣",
+    name: "Rally Point",
+    desc: (t) => `Event chance +${((t + 1) * 0.1).toFixed(1)}%`,
   },
 ];
 
@@ -47,8 +80,7 @@ export default function SurvivorPage() {
   const cooldown = computeScavengeCooldown(state);
   const elapsed = now - (state.lastScavengeTime ?? 0);
   const remaining = Math.max(0, cooldown - elapsed);
-  const scavengeReady = remaining === 0;
-  const scavengePct = scavengeReady ? 100 : ((elapsed / cooldown) * 100);
+  const scavengePct = Math.min(100, (elapsed / cooldown) * 100);
 
   const nextRegionLevel = (state.currentRegionIdx + 1) * 1000;
   const regionsData = [
@@ -154,62 +186,52 @@ export default function SurvivorPage() {
         </div>
       </div>
 
-      {/* ── SCAVENGE ── */}
+      {/* AUTO-SCAVENGE STATUS */}
       <div className="bg-gray-900 border border-gray-700 rounded-2xl p-4">
-        <div className="flex items-center justify-between mb-3">
-          <div>
-            <p className="text-xs text-gray-500 uppercase tracking-widest">Active Scavenge</p>
-            <p className="text-xs text-gray-600 mt-0.5">
-              Guarantees +level, gold & maybe a ticket
-            </p>
+        <div className="flex items-center justify-between mb-2">
+          <div className="flex items-center gap-2">
+            <span className="text-lg">🔍</span>
+            <div>
+              <p className="text-xs text-gray-500 uppercase tracking-widest">Auto-Scavenge</p>
+              <p className="text-xs text-green-400 font-medium">Running passively</p>
+            </div>
           </div>
-          {!scavengeReady && (
-            <p className="text-xs font-mono text-amber-500">{(remaining / 1000).toFixed(1)}s</p>
-          )}
+          <div className="text-right">
+            {remaining > 0 ? (
+              <p className="text-sm font-mono text-amber-400">{(remaining / 1000).toFixed(1)}s</p>
+            ) : (
+              <p className="text-sm font-bold text-green-400 animate-pulse">Scavenging!</p>
+            )}
+            <p className="text-xs text-gray-600">every {(cooldown / 1000).toFixed(0)}s</p>
+          </div>
         </div>
-
-        {/* cooldown bar */}
-        <div className="w-full h-1.5 bg-gray-800 rounded-full overflow-hidden mb-3">
+        <div className="w-full h-2 bg-gray-800 rounded-full overflow-hidden">
           <div
-            className={`h-full rounded-full transition-all duration-250 ${scavengeReady ? "bg-green-400" : "bg-amber-600"}`}
+            className={`h-full rounded-full transition-all duration-250 ${remaining === 0 ? "bg-green-400" : "bg-amber-500"}`}
             style={{ width: `${Math.min(100, scavengePct)}%` }}
           />
         </div>
-
-        <button
-          onClick={() => dispatch({ type: "SCAVENGE" })}
-          disabled={!scavengeReady}
-          className={`w-full rounded-xl py-3 font-bold text-base flex items-center justify-center gap-2 transition-all ${
-            scavengeReady
-              ? "bg-gradient-to-r from-green-700 to-green-600 hover:from-green-600 hover:to-green-500 text-white shadow-lg shadow-green-900/40"
-              : "bg-gray-800 text-gray-600 cursor-not-allowed"
-          }`}
-        >
-          <span>🔍</span>
-          {scavengeReady ? "Scavenge Now!" : "Scavenging…"}
-        </button>
-
-        <p className="text-xs text-gray-600 text-center mt-2">
-          Cooldown: {(computeScavengeCooldown(state) / 1000).toFixed(0)}s
+        <p className="text-xs text-gray-600 mt-1.5">
+          +1 level & gold per cycle
           {state.upgrades.scavengerPack > 0 && ` · Pack Tier ${state.upgrades.scavengerPack} active`}
         </p>
       </div>
 
-      {/* ── BUNKER UPGRADES ── */}
+      {/* BUNKER UPGRADES — 8 items */}
       <div className="bg-gray-900 border border-gray-700 rounded-2xl p-4">
         <p className="text-xs text-gray-500 uppercase tracking-widest mb-3">Bunker Upgrades</p>
-        <div className="space-y-3">
+        <div className="grid grid-cols-1 gap-2">
           {UPGRADE_INFO.map(({ key, icon, name, desc }) => {
-            const tier = state.upgrades[key];
+            const tier = state.upgrades[key] ?? 0;
             const maxed = tier >= 3;
             const costs = UPGRADE_COSTS[key]!;
             const cost = maxed ? 0 : costs[tier];
-            const canAfford = state.gold >= cost;
+            const canAfford = !maxed && state.gold >= cost;
             return (
               <div key={key} className="flex items-center gap-3 bg-gray-800 rounded-xl p-3">
-                <span className="text-2xl shrink-0">{icon}</span>
+                <span className="text-xl shrink-0">{icon}</span>
                 <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2 mb-1">
+                  <div className="flex items-center gap-2 mb-0.5">
                     <p className="text-sm font-bold text-gray-200">{name}</p>
                     <div className="flex gap-1">
                       {[0, 1, 2].map((i) => (
@@ -220,17 +242,16 @@ export default function SurvivorPage() {
                       ))}
                     </div>
                   </div>
-                  {!maxed && (
+                  {maxed ? (
+                    <p className="text-xs text-amber-400 font-bold">MAXED</p>
+                  ) : (
                     <p className="text-xs text-gray-500 leading-tight">{desc(tier)}</p>
-                  )}
-                  {maxed && (
-                    <p className="text-xs text-amber-400 font-bold">MAXED OUT</p>
                   )}
                 </div>
                 <button
                   disabled={maxed || !canAfford}
                   onClick={() => dispatch({ type: "BUY_UPGRADE", upgrade: key })}
-                  className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                  className={`shrink-0 min-w-[48px] px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
                     maxed
                       ? "bg-gray-700 text-gray-500 cursor-not-allowed"
                       : canAfford

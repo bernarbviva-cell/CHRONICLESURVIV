@@ -3,7 +3,8 @@ import type { GameState, Item, EquippedItem } from "./types";
 import {
   computeTickChance, computeDropChance, getTicketBoxItem, generateBoss,
   simulateBattle, getAllyGiftChance, getRandomEvent, rollGacha, TICK_INTERVAL,
-  computeScavengeCooldown, computeScavengeRewards, UPGRADE_COSTS,
+  computeScavengeCooldown, computeScavengeRewards, computeRaidDuration,
+  computeAllyBondMult, UPGRADE_COSTS, getAvailableDungeons,
 } from "./engine";
 import { NPC_POOL, SKILLS, DUNGEONS, REGIONS } from "./data";
 
@@ -17,7 +18,10 @@ const initialPrestigeBonus = {
   startingEquipment: [] as string[],
 };
 
-const defaultUpgrades = { survivorEdge: 0, scavengerPack: 0, lookoutPost: 0 };
+const defaultUpgrades = {
+  survivorEdge: 0, scavengerPack: 0, lookoutPost: 0,
+  goldVault: 0, raidEfficiency: 0, allyBond: 0, bossHunter: 0, rallyPoint: 0,
+};
 
 const defaultState: GameState = {
   level: 1,
@@ -46,15 +50,15 @@ const defaultState: GameState = {
   initialized: true,
 };
 
+type UpgradeKey = "survivorEdge" | "scavengerPack" | "lookoutPost" | "goldVault" | "raidEfficiency" | "allyBond" | "bossHunter" | "rallyPoint";
+
 type Action =
   | { type: "TICK" }
   | { type: "GACHA"; count: number }
-  | { type: "SCAVENGE" }
-  | { type: "BUY_UPGRADE"; upgrade: "survivorEdge" | "scavengerPack" | "lookoutPost" }
+  | { type: "BUY_UPGRADE"; upgrade: UpgradeKey }
   | { type: "EQUIP_ITEM"; item: Item }
   | { type: "USE_LEVEL_ITEM"; item: Item }
   | { type: "CLAIM_EVENT" }
-  | { type: "START_RAID"; dungeonId: string; allyIds: string[] }
   | { type: "COLLECT_RAID" }
   | { type: "FIGHT_BOSS" }
   | { type: "DISMISS_BOSS" }
@@ -78,48 +82,23 @@ function reducer(state: GameState, action: Action): GameState {
     case "RESET":
       return { ...defaultState, lastTickTime: Date.now() };
 
-    case "SCAVENGE": {
-      const now = Date.now();
-      const cooldown = computeScavengeCooldown(state);
-      if (now - (state.lastScavengeTime ?? 0) < cooldown) return state;
-      const { levels, gold, tickets } = computeScavengeRewards(state);
-      const newLevel = state.level + levels;
-      const newSkills = [...state.unlockedSkillIds];
-      for (const skill of SKILLS) {
-        if (newLevel >= skill.unlockLevel && !newSkills.includes(skill.id)) {
-          newSkills.push(skill.id);
-        }
-      }
-      const newRegion = Math.min(9, Math.floor(newLevel / 1000));
-      let logs = addLog(state.recentLog, `🔍 Scavenged! +${levels} level${levels > 1 ? "s" : ""}, +${gold} gold${tickets ? " +1 ticket" : ""}`);
-      if (newRegion > state.currentRegionIdx) {
-        logs = addLog(logs, `🌍 Region unlocked: ${REGIONS[newRegion]?.name}!`);
-      }
-      return {
-        ...state,
-        level: newLevel,
-        gold: state.gold + gold,
-        tickets: state.tickets + tickets,
-        unlockedSkillIds: newSkills,
-        currentRegionIdx: newRegion,
-        lastScavengeTime: now,
-        totalLevelGained: state.totalLevelGained + levels,
-        recentLog: logs,
-      };
-    }
-
     case "BUY_UPGRADE": {
       const { upgrade } = action;
-      const currentTier = state.upgrades[upgrade];
+      const currentTier = state.upgrades[upgrade] ?? 0;
       if (currentTier >= 3) return state;
       const costs = UPGRADE_COSTS[upgrade];
       if (!costs) return state;
       const cost = costs[currentTier];
       if (state.gold < cost) return state;
       const upgradeNames: Record<string, string> = {
-        survivorEdge: "Survivor's Edge",
-        scavengerPack: "Scavenger's Pack",
-        lookoutPost: "Lookout Post",
+        survivorEdge:   "Survivor's Edge",
+        scavengerPack:  "Scavenger's Pack",
+        lookoutPost:    "Lookout Post",
+        goldVault:      "Gold Vault",
+        raidEfficiency: "Raid Efficiency",
+        allyBond:       "Ally Bond",
+        bossHunter:     "Boss Hunter",
+        rallyPoint:     "Rally Point",
       };
       return {
         ...state,
@@ -143,30 +122,48 @@ function reducer(state: GameState, action: Action): GameState {
         s = { ...s, activeEvent: null };
       }
 
-      // Check completed raid
+      // Auto-collect completed raid
       if (s.activeRaid && now >= s.activeRaid.endTime) {
         const dungeon = DUNGEONS.find((d) => d.id === s.activeRaid?.dungeonId);
         if (dungeon) {
-          const result = {
-            dungeonId: dungeon.id,
-            completedAt: now,
-            gold: dungeon.rewards.gold,
-            tickets: dungeon.rewards.tickets,
-            success: true,
-          };
           s = {
             ...s,
             activeRaid: null,
-            lastRaidResult: result,
-            gold: s.gold + result.gold,
-            tickets: s.tickets + result.tickets,
-            recentLog: addLog(s.recentLog, `⚔️ Raid complete! +${result.gold} gold & +${result.tickets} tickets.`),
+            gold: s.gold + dungeon.rewards.gold,
+            tickets: s.tickets + dungeon.rewards.tickets,
+            recentLog: addLog(s.recentLog, `⚔️ Raid done! +${dungeon.rewards.gold}g +${dungeon.rewards.tickets} tickets.`),
           };
         }
       }
 
-      // Random event (0.2% per tick)
-      if (!s.activeEvent && Math.random() < 0.002) {
+      // Auto-start next raid whenever slot is free and allies exist
+      if (!s.activeRaid) {
+        const available = getAvailableDungeons(s);
+        const allyIds = Object.keys(s.ownedNpcs);
+        if (available.length > 0 && allyIds.length > 0) {
+          const best = available
+            .filter((d) => allyIds.length >= d.requiredAllies)
+            .sort((a, b) => (b.rewards.gold + b.rewards.tickets * 50) - (a.rewards.gold + a.rewards.tickets * 50))[0];
+          if (best) {
+            const dur = computeRaidDuration(s, best.duration);
+            s = {
+              ...s,
+              activeRaid: {
+                dungeonId: best.id,
+                allyIds: allyIds.slice(0, best.requiredAllies),
+                startTime: now,
+                endTime: now + dur,
+              },
+              lastRaidResult: null,
+              recentLog: addLog(s.recentLog, `⚔️ Auto-raid: ${best.name} launched!`),
+            };
+          }
+        }
+      }
+
+      // Random event (0.2% + rallyPoint bonus per tick)
+      const eventChance = 0.002 + (s.upgrades?.rallyPoint ?? 0) * 0.001;
+      if (!s.activeEvent && Math.random() < eventChance) {
         const event = getRandomEvent();
         s = {
           ...s,
@@ -175,8 +172,9 @@ function reducer(state: GameState, action: Action): GameState {
         };
       }
 
-      // Random boss spawn (0.5% per tick, level > 5)
-      if (!s.activeBoss && s.level > 5 && Math.random() < 0.005) {
+      // Random boss spawn (0.5% + bossHunter bonus, level > 5)
+      const bossChance = 0.005 + (s.upgrades?.bossHunter ?? 0) * 0.003;
+      if (!s.activeBoss && s.level > 5 && Math.random() < bossChance) {
         const boss = generateBoss(s.level);
         s = {
           ...s,
@@ -185,14 +183,21 @@ function reducer(state: GameState, action: Action): GameState {
         };
       }
 
-      // Ally gift check (random ally per tick)
+      // Gold Vault passive income (+1 gold per tier per tick)
+      const vaultIncome = s.upgrades?.goldVault ?? 0;
+      if (vaultIncome > 0) {
+        s = { ...s, gold: s.gold + vaultIncome };
+      }
+
+      // Ally gift check (with allyBond multiplier)
       const npcKeys = Object.keys(s.ownedNpcs);
       if (npcKeys.length > 0) {
         const randomKey = npcKeys[Math.floor(Math.random() * npcKeys.length)];
         const npc = s.ownedNpcs[randomKey];
         const template = NPC_POOL.find((n) => n.id === randomKey);
         if (npc && template) {
-          const giftChance = getAllyGiftChance(npc, template.rarity);
+          const bondMult = computeAllyBondMult(s);
+          const giftChance = getAllyGiftChance(npc, template.rarity) * bondMult;
           if (Math.random() < giftChance) {
             const giftTickets = Math.floor(Math.random() * 3) + 1;
             s = {
@@ -202,6 +207,35 @@ function reducer(state: GameState, action: Action): GameState {
             };
           }
         }
+      }
+
+      // Auto-scavenge (passive, runs on cooldown)
+      const scavengeCooldown = computeScavengeCooldown(s);
+      if (now - (s.lastScavengeTime ?? 0) >= scavengeCooldown) {
+        const { levels, gold, tickets } = computeScavengeRewards(s);
+        const newLevel = s.level + levels;
+        const newSkills = [...s.unlockedSkillIds];
+        for (const skill of SKILLS) {
+          if (newLevel >= skill.unlockLevel && !newSkills.includes(skill.id)) {
+            newSkills.push(skill.id);
+          }
+        }
+        const newRegion = Math.min(9, Math.floor(newLevel / 1000));
+        let logs = addLog(s.recentLog, `🔍 Auto-scavenge! +${levels} lvl, +${gold}g${tickets ? " +1🎟️" : ""}`);
+        if (newRegion > s.currentRegionIdx) {
+          logs = addLog(logs, `🌍 Region unlocked: ${REGIONS[newRegion]?.name}!`);
+        }
+        s = {
+          ...s,
+          level: newLevel,
+          gold: s.gold + gold,
+          tickets: s.tickets + tickets,
+          unlockedSkillIds: newSkills,
+          currentRegionIdx: newRegion,
+          lastScavengeTime: now,
+          totalLevelGained: s.totalLevelGained + levels,
+          recentLog: logs,
+        };
       }
 
       // Level-up tick
@@ -342,22 +376,6 @@ function reducer(state: GameState, action: Action): GameState {
         level: state.level + (rewards.levels ?? 0),
         eventHistory: [activeEvent.title, ...state.eventHistory].slice(0, 20),
         recentLog: addLog(state.recentLog, `✅ Claimed: ${activeEvent.title}!`),
-      };
-    }
-
-    case "START_RAID": {
-      const { dungeonId, allyIds } = action;
-      const dungeon = DUNGEONS.find((d) => d.id === dungeonId);
-      if (!dungeon || state.activeRaid) return state;
-      return {
-        ...state,
-        activeRaid: {
-          dungeonId,
-          allyIds,
-          startTime: Date.now(),
-          endTime: Date.now() + dungeon.duration,
-        },
-        recentLog: addLog(state.recentLog, `⚔️ Raid started: ${dungeon.name}!`),
       };
     }
 

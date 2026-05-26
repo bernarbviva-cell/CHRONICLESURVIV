@@ -131,9 +131,14 @@ export interface PrestigeBonus {
 }
 
 export interface RunUpgrades {
-  survivorEdge: number;   // 0-3: passive tick speed +2% per tier
-  scavengerPack: number;  // 0-3: scavenge rewards +20% per tier, -5s cooldown per tier
-  lookoutPost: number;    // 0-3: item drop rate +5% per tier
+  survivorEdge: number;    // 0-3: passive tick speed +0.2% per tier (nerfed 1/10)
+  scavengerPack: number;   // 0-3: auto-scavenge rewards +2% per tier (nerfed 1/10)
+  lookoutPost: number;     // 0-3: item drop rate +0.5% per tier (nerfed 1/10)
+  goldVault: number;       // 0-3: passive +1 gold per tick per tier
+  raidEfficiency: number;  // 0-3: raid duration -10% per tier
+  allyBond: number;        // 0-3: ally gift chance x1.2/x1.5/x2.0 cumulative
+  bossHunter: number;      // 0-3: boss spawn rate +0.3% per tier
+  rallyPoint: number;      // 0-3: random event rate +0.1% per tier
 }
 
 export interface GameState {
