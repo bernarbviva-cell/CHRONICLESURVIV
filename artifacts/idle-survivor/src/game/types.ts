@@ -130,6 +130,12 @@ export interface PrestigeBonus {
   startingEquipment: string[];
 }
 
+export interface RunUpgrades {
+  survivorEdge: number;   // 0-3: passive tick speed +2% per tier
+  scavengerPack: number;  // 0-3: scavenge rewards +20% per tier, -5s cooldown per tier
+  lookoutPost: number;    // 0-3: item drop rate +5% per tier
+}
+
 export interface GameState {
   level: number;
   tickets: number;
@@ -159,6 +165,8 @@ export interface GameState {
   recentLog: string[];
 
   lastTickTime: number;
+  lastScavengeTime: number;
+  upgrades: RunUpgrades;
   totalLevelGained: number;
   totalGachaPulls: number;
 

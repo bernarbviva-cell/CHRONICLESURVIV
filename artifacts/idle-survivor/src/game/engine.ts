@@ -2,8 +2,14 @@ import type { GameState, Boss, GameEvent, Item, OwnedNpc, NpcTemplate } from "./
 import { SKILLS, ITEMS, NPC_POOL, EVENT_TEMPLATES, BOSS_NAMES, DUNGEONS } from "./data";
 
 export const TICK_INTERVAL = 1000;
-export const BASE_LEVEL_CHANCE = 1 / 1000;
-export const BASE_DROP_CHANCE = 5 / 100;
+export const BASE_LEVEL_CHANCE = 1 / 200;   // 5× faster than before — passive play feels alive
+export const BASE_DROP_CHANCE = 8 / 100;
+export const SCAVENGE_COOLDOWN_BASE = 30000; // 30s base, -5s per scavengerPack tier
+export const UPGRADE_COSTS: Record<string, number[]> = {
+  survivorEdge:  [25,  75,  200],
+  scavengerPack: [50,  150, 400],
+  lookoutPost:   [40,  120, 300],
+};
 
 export function computeTickChance(state: GameState): number {
   let bonus = 0;
@@ -12,7 +18,8 @@ export function computeTickChance(state: GameState): number {
     if (skill?.effect.tickBonus) bonus += skill.effect.tickBonus;
   }
   const prestigeBonus = state.prestigeBonus.tickBonus;
-  return Math.min(BASE_LEVEL_CHANCE * (1 + bonus) + prestigeBonus, 0.5);
+  const upgradeBonus = (state.upgrades?.survivorEdge ?? 0) * 0.0002;
+  return Math.min(BASE_LEVEL_CHANCE * (1 + bonus) + prestigeBonus + upgradeBonus, 0.5);
 }
 
 export function computeDropChance(state: GameState): number {
@@ -21,7 +28,20 @@ export function computeDropChance(state: GameState): number {
     const skill = SKILLS.find((s) => s.id === skillId);
     if (skill?.effect.dropBonus) bonus += skill.effect.dropBonus;
   }
-  return Math.min(BASE_DROP_CHANCE * (1 + bonus), 0.8);
+  const upgradeBonus = (state.upgrades?.lookoutPost ?? 0) * 0.05;
+  return Math.min(BASE_DROP_CHANCE * (1 + bonus) + upgradeBonus, 0.9);
+}
+
+export function computeScavengeCooldown(state: GameState): number {
+  return Math.max(10000, SCAVENGE_COOLDOWN_BASE - (state.upgrades?.scavengerPack ?? 0) * 5000);
+}
+
+export function computeScavengeRewards(state: GameState): { levels: number; gold: number; tickets: number } {
+  const packMult = 1 + (state.upgrades?.scavengerPack ?? 0) * 0.2;
+  const levels = 1 + Math.floor((state.upgrades?.scavengerPack ?? 0) * 0.5);
+  const gold = Math.floor((5 + Math.random() * 10) * packMult * state.prestigeBonus.multiplier);
+  const tickets = Math.random() < 0.25 + (state.upgrades?.scavengerPack ?? 0) * 0.05 ? 1 : 0;
+  return { levels, gold, tickets };
 }
 
 export function computePlayerStats(state: GameState) {

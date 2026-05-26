@@ -3,6 +3,7 @@ import type { GameState, Item, EquippedItem } from "./types";
 import {
   computeTickChance, computeDropChance, getTicketBoxItem, generateBoss,
   simulateBattle, getAllyGiftChance, getRandomEvent, rollGacha, TICK_INTERVAL,
+  computeScavengeCooldown, computeScavengeRewards, UPGRADE_COSTS,
 } from "./engine";
 import { NPC_POOL, SKILLS, DUNGEONS, REGIONS } from "./data";
 
@@ -15,6 +16,8 @@ const initialPrestigeBonus = {
   startingTickets: 0,
   startingEquipment: [] as string[],
 };
+
+const defaultUpgrades = { survivorEdge: 0, scavengerPack: 0, lookoutPost: 0 };
 
 const defaultState: GameState = {
   level: 1,
@@ -36,6 +39,8 @@ const defaultState: GameState = {
   eventHistory: [],
   recentLog: [],
   lastTickTime: Date.now(),
+  lastScavengeTime: 0,
+  upgrades: defaultUpgrades,
   totalLevelGained: 0,
   totalGachaPulls: 0,
   initialized: true,
@@ -44,6 +49,8 @@ const defaultState: GameState = {
 type Action =
   | { type: "TICK" }
   | { type: "GACHA"; count: number }
+  | { type: "SCAVENGE" }
+  | { type: "BUY_UPGRADE"; upgrade: "survivorEdge" | "scavengerPack" | "lookoutPost" }
   | { type: "EQUIP_ITEM"; item: Item }
   | { type: "USE_LEVEL_ITEM"; item: Item }
   | { type: "CLAIM_EVENT" }
@@ -62,9 +69,65 @@ function addLog(logs: string[], msg: string): string[] {
 function reducer(state: GameState, action: Action): GameState {
   switch (action.type) {
     case "LOAD":
-      return { ...defaultState, ...action.state, initialized: true };
+      return {
+        ...defaultState,
+        ...action.state,
+        upgrades: { ...defaultUpgrades, ...(action.state.upgrades ?? {}) },
+        initialized: true,
+      };
     case "RESET":
       return { ...defaultState, lastTickTime: Date.now() };
+
+    case "SCAVENGE": {
+      const now = Date.now();
+      const cooldown = computeScavengeCooldown(state);
+      if (now - (state.lastScavengeTime ?? 0) < cooldown) return state;
+      const { levels, gold, tickets } = computeScavengeRewards(state);
+      const newLevel = state.level + levels;
+      const newSkills = [...state.unlockedSkillIds];
+      for (const skill of SKILLS) {
+        if (newLevel >= skill.unlockLevel && !newSkills.includes(skill.id)) {
+          newSkills.push(skill.id);
+        }
+      }
+      const newRegion = Math.min(9, Math.floor(newLevel / 1000));
+      let logs = addLog(state.recentLog, `🔍 Scavenged! +${levels} level${levels > 1 ? "s" : ""}, +${gold} gold${tickets ? " +1 ticket" : ""}`);
+      if (newRegion > state.currentRegionIdx) {
+        logs = addLog(logs, `🌍 Region unlocked: ${REGIONS[newRegion]?.name}!`);
+      }
+      return {
+        ...state,
+        level: newLevel,
+        gold: state.gold + gold,
+        tickets: state.tickets + tickets,
+        unlockedSkillIds: newSkills,
+        currentRegionIdx: newRegion,
+        lastScavengeTime: now,
+        totalLevelGained: state.totalLevelGained + levels,
+        recentLog: logs,
+      };
+    }
+
+    case "BUY_UPGRADE": {
+      const { upgrade } = action;
+      const currentTier = state.upgrades[upgrade];
+      if (currentTier >= 3) return state;
+      const costs = UPGRADE_COSTS[upgrade];
+      if (!costs) return state;
+      const cost = costs[currentTier];
+      if (state.gold < cost) return state;
+      const upgradeNames: Record<string, string> = {
+        survivorEdge: "Survivor's Edge",
+        scavengerPack: "Scavenger's Pack",
+        lookoutPost: "Lookout Post",
+      };
+      return {
+        ...state,
+        gold: state.gold - cost,
+        upgrades: { ...state.upgrades, [upgrade]: currentTier + 1 },
+        recentLog: addLog(state.recentLog, `⬆️ Upgraded: ${upgradeNames[upgrade]} Tier ${currentTier + 1}!`),
+      };
+    }
 
     case "TICK": {
       const now = Date.now();
@@ -365,6 +428,8 @@ function reducer(state: GameState, action: Action): GameState {
         prestige: prestigeCount,
         gold: startGold,
         tickets: startTickets,
+        upgrades: defaultUpgrades,
+        lastScavengeTime: 0,
         prestigeBonus: {
           multiplier: newMult,
           tickBonus: newTickBonus,

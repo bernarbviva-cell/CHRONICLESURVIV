@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useGame } from "@/game/store";
 import { NPC_POOL, RARITY_COLORS, RARITY_BG } from "@/game/data";
 import { rollGacha } from "@/game/engine";
@@ -21,110 +21,113 @@ const RARITY_GLOW: Record<string, string> = {
   legendary: "shadow-yellow-400/60 shadow-2xl ring-1 ring-yellow-400/50",
 };
 
-function SummonCard({ result, onClose }: { result: SummonResult; onClose: () => void }) {
-  const template = NPC_POOL.find((n) => n.id === result.templateId);
-  if (!template) return null;
+const CLASS_ICON: Record<string, string> = {
+  Warrior: "⚔️", Mage: "🔮", Scout: "🏃", Medic: "💊",
+  Hunter: "🏹", Rogue: "🗡️", Shaman: "🌀", Engineer: "🔧",
+};
 
-  return (
-    <div className="fixed inset-0 bg-black/90 flex items-center justify-center z-50 p-4" onClick={onClose}>
-      <div
-        className={`rounded-2xl p-6 text-center max-w-xs w-full border ${RARITY_BG[template.rarity]} ${RARITY_GLOW[template.rarity]}`}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="w-20 h-20 rounded-full bg-gray-700 mx-auto mb-3 flex items-center justify-center text-4xl">
-          {template.class === "Warrior" ? "⚔️" :
-           template.class === "Mage" ? "🔮" :
-           template.class === "Scout" ? "🏃" :
-           template.class === "Medic" ? "💊" :
-           template.class === "Hunter" ? "🏹" :
-           template.class === "Rogue" ? "🗡️" :
-           template.class === "Shaman" ? "🌀" :
-           template.class === "Engineer" ? "🔧" : "👤"}
-        </div>
-        {result.isNew && (
-          <div className="bg-amber-500 text-amber-950 text-xs font-black px-3 py-1 rounded-full mb-2 inline-block">
-            NEW!
-          </div>
-        )}
-        {result.isDuplicate && (
-          <div className="bg-gray-600 text-gray-200 text-xs font-bold px-3 py-1 rounded-full mb-2 inline-block">
-            DUPLICATE +LV
-          </div>
-        )}
-        <p className={`text-xs font-bold tracking-widest mb-1 ${RARITY_COLORS[template.rarity]}`}>
-          {RARITY_LABEL[template.rarity]}
-        </p>
-        <h2 className="text-xl font-black text-white mb-1">{template.name}</h2>
-        <p className="text-sm text-gray-400 mb-3">{template.class}</p>
-        <p className="text-xs text-gray-500 mb-4">{template.description}</p>
-        <div className="grid grid-cols-4 gap-2 mb-4 text-center">
-          <div className="bg-gray-900/50 rounded-lg p-2">
-            <p className="text-xs text-red-400">ATK</p>
-            <p className="text-sm font-bold">{template.baseAtk}</p>
-          </div>
-          <div className="bg-gray-900/50 rounded-lg p-2">
-            <p className="text-xs text-blue-400">DEF</p>
-            <p className="text-sm font-bold">{template.baseDef}</p>
-          </div>
-          <div className="bg-gray-900/50 rounded-lg p-2">
-            <p className="text-xs text-green-400">SPD</p>
-            <p className="text-sm font-bold">{template.baseSpd}</p>
-          </div>
-          <div className="bg-gray-900/50 rounded-lg p-2">
-            <p className="text-xs text-yellow-400">HP</p>
-            <p className="text-sm font-bold">{template.baseHp}</p>
-          </div>
-        </div>
-        <button
-          onClick={onClose}
-          className="w-full bg-gray-700 hover:bg-gray-600 text-white rounded-xl py-2 text-sm font-bold"
-        >
-          Continue
-        </button>
-      </div>
-    </div>
-  );
+const RARITY_ORDER = ["legendary", "epic", "rare", "uncommon", "common"];
+
+function bestResult(results: SummonResult[]): SummonResult {
+  for (const r of RARITY_ORDER) {
+    const found = results.find((x) => x.rarity === r);
+    if (found) return found;
+  }
+  return results[0];
 }
 
-function MultiSummonResults({ results, onClose }: { results: SummonResult[]; onClose: () => void }) {
+interface ToastState {
+  results: SummonResult[];
+  multi: boolean;
+}
+
+function SummonToast({ toast, onDone }: { toast: ToastState; onDone: () => void }) {
+  const [visible, setVisible] = useState(false);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    // Fade in after 2 seconds
+    const fadeIn = setTimeout(() => setVisible(true), 2000);
+    // Auto-dismiss after 2s + 3.5s = 5.5s
+    timerRef.current = setTimeout(() => {
+      setVisible(false);
+      setTimeout(onDone, 400);
+    }, 5500);
+
+    return () => {
+      clearTimeout(fadeIn);
+      if (timerRef.current) clearTimeout(timerRef.current);
+    };
+  }, [onDone]);
+
+  const best = bestResult(toast.results);
+  const bestTemplate = NPC_POOL.find((n) => n.id === best.templateId);
+  const newCount = toast.results.filter((r) => r.isNew).length;
+  const dupCount = toast.results.filter((r) => r.isDuplicate).length;
+
+  const rarityBorder: Record<string, string> = {
+    common: "border-gray-500",
+    uncommon: "border-green-500",
+    rare: "border-blue-500",
+    epic: "border-purple-500",
+    legendary: "border-yellow-400",
+  };
+
   return (
-    <div className="fixed inset-0 bg-black/90 flex flex-col items-center justify-start z-50 overflow-y-auto p-4" onClick={onClose}>
-      <div className="w-full max-w-md" onClick={(e) => e.stopPropagation()}>
-        <h2 className="text-center text-xl font-black text-white mb-4 pt-4">10x Summon Results</h2>
-        <div className="grid grid-cols-2 gap-3 mb-6">
-          {results.map((result, i) => {
-            const template = NPC_POOL.find((n) => n.id === result.templateId);
-            if (!template) return null;
-            return (
-              <div key={i} className={`rounded-xl p-3 border ${RARITY_BG[template.rarity]} ${RARITY_GLOW[template.rarity]}`}>
-                <div className="flex items-center gap-2">
-                  <div className="w-10 h-10 rounded-full bg-gray-700 flex items-center justify-center text-lg shrink-0">
-                    {template.class === "Warrior" ? "⚔️" :
-                     template.class === "Mage" ? "🔮" :
-                     template.class === "Scout" ? "🏃" :
-                     template.class === "Medic" ? "💊" :
-                     template.class === "Hunter" ? "🏹" : "👤"}
-                  </div>
-                  <div className="min-w-0">
-                    <p className={`text-xs font-bold ${RARITY_COLORS[template.rarity]}`}>
-                      {RARITY_LABEL[template.rarity]}
-                    </p>
-                    <p className="text-sm font-bold text-white truncate">{template.name}</p>
-                    <p className="text-xs text-gray-400">{template.class}</p>
-                    {result.isNew && <span className="text-xs text-amber-400 font-bold">NEW!</span>}
-                    {result.isDuplicate && <span className="text-xs text-gray-400">+LV</span>}
-                  </div>
-                </div>
-              </div>
-            );
-          })}
+    <div
+      className={`fixed top-4 left-1/2 -translate-x-1/2 z-50 w-[90vw] max-w-sm transition-all duration-400 ${
+        visible ? "opacity-100 translate-y-0" : "opacity-0 -translate-y-3 pointer-events-none"
+      }`}
+      onClick={() => {
+        setVisible(false);
+        setTimeout(onDone, 400);
+      }}
+    >
+      <div className={`rounded-2xl border-2 ${rarityBorder[best.rarity]} bg-gray-950/95 backdrop-blur shadow-2xl ${RARITY_GLOW[best.rarity]} overflow-hidden`}>
+        {/* Top strip */}
+        <div className={`${RARITY_BG[best.rarity]} px-4 py-2 flex items-center justify-between`}>
+          <span className={`text-xs font-black tracking-widest ${RARITY_COLORS[best.rarity]}`}>
+            {toast.multi ? `${toast.results.length}x SUMMON` : "SUMMON RESULT"}
+          </span>
+          {best.isNew && (
+            <span className="bg-amber-400 text-amber-950 text-xs font-black px-2 py-0.5 rounded-full">NEW!</span>
+          )}
+          {best.isDuplicate && !best.isNew && (
+            <span className="bg-gray-600 text-gray-200 text-xs font-bold px-2 py-0.5 rounded-full">+LV</span>
+          )}
         </div>
-        <button
-          onClick={onClose}
-          className="w-full bg-amber-600 hover:bg-amber-500 text-white rounded-xl py-3 font-bold mb-4"
-        >
-          Close
-        </button>
+
+        {/* Main content */}
+        <div className="px-4 py-3 flex items-center gap-3">
+          <div className="w-12 h-12 rounded-full bg-gray-800 flex items-center justify-center text-2xl shrink-0">
+            {CLASS_ICON[bestTemplate?.class ?? ""] ?? "👤"}
+          </div>
+          <div className="flex-1 min-w-0">
+            <p className={`text-xs font-bold tracking-widest ${RARITY_COLORS[best.rarity]}`}>
+              {RARITY_LABEL[best.rarity]}
+              {toast.multi && " · BEST PULL"}
+            </p>
+            <p className="text-base font-black text-white truncate">{bestTemplate?.name ?? "Unknown"}</p>
+            <p className="text-xs text-gray-400">{bestTemplate?.class}</p>
+          </div>
+          {toast.multi && (
+            <div className="text-right shrink-0">
+              {newCount > 0 && <p className="text-xs text-amber-400 font-bold">{newCount} NEW</p>}
+              {dupCount > 0 && <p className="text-xs text-gray-400">{dupCount} +LV</p>}
+            </div>
+          )}
+        </div>
+
+        {/* Progress bar — auto-dismiss timer */}
+        <div className="h-0.5 bg-gray-800 mx-4 mb-3 rounded-full overflow-hidden">
+          <div
+            className={`h-full rounded-full ${RARITY_COLORS[best.rarity].replace("text-", "bg-")}`}
+            style={{
+              animation: visible ? "shrink 3.5s linear forwards" : "none",
+            }}
+          />
+        </div>
+        <p className="text-center text-xs text-gray-600 mb-3">Tap to dismiss</p>
       </div>
     </div>
   );
@@ -132,21 +135,20 @@ function MultiSummonResults({ results, onClose }: { results: SummonResult[]; onC
 
 export default function SummonPage() {
   const { state, dispatch } = useGame();
-  const [singleResult, setSingleResult] = useState<SummonResult | null>(null);
-  const [multiResults, setMultiResults] = useState<SummonResult[] | null>(null);
+  const [toast, setToast] = useState<ToastState | null>(null);
 
   function handleSingle() {
     if (state.tickets < 1) return;
     const results = rollGacha(state, state.bossAllyIds, 1);
     dispatch({ type: "GACHA", count: 1 });
-    setSingleResult(results[0]);
+    setToast({ results, multi: false });
   }
 
   function handleMulti() {
     if (state.tickets < 10) return;
     const results = rollGacha(state, state.bossAllyIds, 10);
     dispatch({ type: "GACHA", count: 10 });
-    setMultiResults(results);
+    setToast({ results, multi: true });
   }
 
   const rarityRates = [
@@ -162,12 +164,17 @@ export default function SummonPage() {
 
   return (
     <div className="p-4 space-y-4">
-      {singleResult && (
-        <SummonCard result={singleResult} onClose={() => setSingleResult(null)} />
+      {/* Toast notification — fades in 2s after pull */}
+      {toast && (
+        <SummonToast toast={toast} onDone={() => setToast(null)} />
       )}
-      {multiResults && (
-        <MultiSummonResults results={multiResults} onClose={() => setMultiResults(null)} />
-      )}
+
+      <style>{`
+        @keyframes shrink {
+          from { width: 100%; }
+          to { width: 0%; }
+        }
+      `}</style>
 
       <div className="text-center pt-2">
         <h1 className="text-2xl font-bold text-amber-400">Summon Gate</h1>
@@ -178,7 +185,7 @@ export default function SummonPage() {
       <div className="bg-gradient-to-br from-amber-950 to-gray-900 border border-amber-800/50 rounded-2xl p-4 text-center">
         <p className="text-xs text-amber-400/70 uppercase tracking-widest">Tickets</p>
         <p className="text-5xl font-black text-amber-400">{state.tickets}</p>
-        <p className="text-xs text-gray-500 mt-1">Earned from level-up drops & events</p>
+        <p className="text-xs text-gray-500 mt-1">Earned from scavenge, level-ups & events</p>
       </div>
 
       {/* Summon buttons */}
@@ -272,7 +279,7 @@ export default function SummonPage() {
         <p className="text-xs text-gray-400">• Duplicates level up your ally (up to Lv.1000)</p>
         <p className="text-xs text-gray-400">• Higher level allies gift you tickets more often</p>
         <p className="text-xs text-gray-400">• Bosses you defeat may join your gacha pool</p>
-        <p className="text-xs text-gray-400">• Get tickets from level-ups (5% chance) & events</p>
+        <p className="text-xs text-gray-400">• Get tickets from scavenge, level-ups & events</p>
       </div>
     </div>
   );

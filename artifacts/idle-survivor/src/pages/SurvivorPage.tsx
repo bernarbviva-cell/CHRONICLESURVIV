@@ -1,12 +1,55 @@
+import { useState, useEffect } from "react";
 import { useGame } from "@/game/store";
-import { computeTickChance, computeDropChance, formatNumber } from "@/game/engine";
+import {
+  computeTickChance, computeDropChance, formatNumber,
+  computeScavengeCooldown, UPGRADE_COSTS,
+} from "@/game/engine";
 import { SKILLS } from "@/game/data";
+import type { RunUpgrades } from "@/game/types";
+
+const UPGRADE_INFO: {
+  key: keyof RunUpgrades;
+  icon: string;
+  name: string;
+  desc: (tier: number) => string;
+}[] = [
+  {
+    key: "survivorEdge",
+    icon: "🔪",
+    name: "Survivor's Edge",
+    desc: (t) => `Passive level speed +${t * 2}% → ${(t + 1) * 2}%`,
+  },
+  {
+    key: "scavengerPack",
+    icon: "🎒",
+    name: "Scavenger's Pack",
+    desc: (t) => `Scavenge rewards +${t * 20}% → ${(t + 1) * 20}%, cooldown -5s`,
+  },
+  {
+    key: "lookoutPost",
+    icon: "🏗️",
+    name: "Lookout Post",
+    desc: (t) => `Item drop rate +${t * 5}% → ${(t + 1) * 5}%`,
+  },
+];
 
 export default function SurvivorPage() {
   const { state, dispatch } = useGame();
+  const [now, setNow] = useState(Date.now());
+
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(t);
+  }, []);
 
   const tickChance = computeTickChance(state);
   const dropChance = computeDropChance(state);
+  const cooldown = computeScavengeCooldown(state);
+  const elapsed = now - (state.lastScavengeTime ?? 0);
+  const remaining = Math.max(0, cooldown - elapsed);
+  const scavengeReady = remaining === 0;
+  const scavengePct = scavengeReady ? 100 : ((elapsed / cooldown) * 100);
+
   const nextRegionLevel = (state.currentRegionIdx + 1) * 1000;
   const regionsData = [
     { name: "The Ruins", icon: "🏚️" },
@@ -21,17 +64,12 @@ export default function SurvivorPage() {
     { name: "The End", icon: "🌑" },
   ];
   const currentRegion = regionsData[state.currentRegionIdx];
-
   const equipSlots = ["head", "body", "weapon", "accessory"] as const;
   const slotIcons: Record<string, string> = { head: "🪖", body: "🧥", weapon: "🗡️", accessory: "💍" };
-
-  const levelPct = state.currentRegionIdx < 9
-    ? ((state.level % 1000) / 1000) * 100
-    : 100;
+  const levelPct = state.currentRegionIdx < 9 ? ((state.level % 1000) / 1000) * 100 : 100;
 
   return (
     <div className="p-4 space-y-4 pb-6">
-      {/* Header */}
       <div className="text-center pt-2">
         <h1 className="text-2xl font-bold text-amber-400 tracking-wide">AFTER THE END</h1>
         <p className="text-xs text-gray-500 mt-0.5">Survive. Grow. Endure.</p>
@@ -45,9 +83,9 @@ export default function SurvivorPage() {
             <p className="font-bold text-yellow-300 text-sm">{state.activeEvent.title}</p>
             <p className="text-xs text-yellow-200/70">{state.activeEvent.description}</p>
             <p className="text-xs text-yellow-400 mt-1">
-              Rewards: {state.activeEvent.rewards.tickets ? `+${state.activeEvent.rewards.tickets} tickets` : ""}
-              {state.activeEvent.rewards.gold ? ` +${state.activeEvent.rewards.gold} gold` : ""}
-              {state.activeEvent.rewards.levels ? ` +${state.activeEvent.rewards.levels} levels` : ""}
+              {state.activeEvent.rewards.tickets ? `+${state.activeEvent.rewards.tickets} tickets ` : ""}
+              {state.activeEvent.rewards.gold ? `+${state.activeEvent.rewards.gold} gold ` : ""}
+              {state.activeEvent.rewards.levels ? `+${state.activeEvent.rewards.levels} levels` : ""}
             </p>
           </div>
           <button
@@ -71,7 +109,6 @@ export default function SurvivorPage() {
             <p className="text-xs text-gray-400">{currentRegion.name}</p>
           </div>
         </div>
-
         {state.currentRegionIdx < 9 && (
           <>
             <div className="w-full h-2 bg-gray-800 rounded-full overflow-hidden mb-1">
@@ -83,7 +120,6 @@ export default function SurvivorPage() {
             <p className="text-xs text-gray-500 text-right">{state.level % 1000} / 1000 → Next Region</p>
           </>
         )}
-
         <div className="grid grid-cols-3 gap-2 mt-3">
           <div className="bg-gray-800 rounded-lg p-2 text-center">
             <p className="text-xs text-gray-500">Tick Rate</p>
@@ -115,6 +151,98 @@ export default function SurvivorPage() {
             <p className="text-xs text-gray-500">Gold</p>
             <p className="text-xl font-bold text-yellow-400">{formatNumber(state.gold)}</p>
           </div>
+        </div>
+      </div>
+
+      {/* ── SCAVENGE ── */}
+      <div className="bg-gray-900 border border-gray-700 rounded-2xl p-4">
+        <div className="flex items-center justify-between mb-3">
+          <div>
+            <p className="text-xs text-gray-500 uppercase tracking-widest">Active Scavenge</p>
+            <p className="text-xs text-gray-600 mt-0.5">
+              Guarantees +level, gold & maybe a ticket
+            </p>
+          </div>
+          {!scavengeReady && (
+            <p className="text-xs font-mono text-amber-500">{(remaining / 1000).toFixed(1)}s</p>
+          )}
+        </div>
+
+        {/* cooldown bar */}
+        <div className="w-full h-1.5 bg-gray-800 rounded-full overflow-hidden mb-3">
+          <div
+            className={`h-full rounded-full transition-all duration-250 ${scavengeReady ? "bg-green-400" : "bg-amber-600"}`}
+            style={{ width: `${Math.min(100, scavengePct)}%` }}
+          />
+        </div>
+
+        <button
+          onClick={() => dispatch({ type: "SCAVENGE" })}
+          disabled={!scavengeReady}
+          className={`w-full rounded-xl py-3 font-bold text-base flex items-center justify-center gap-2 transition-all ${
+            scavengeReady
+              ? "bg-gradient-to-r from-green-700 to-green-600 hover:from-green-600 hover:to-green-500 text-white shadow-lg shadow-green-900/40"
+              : "bg-gray-800 text-gray-600 cursor-not-allowed"
+          }`}
+        >
+          <span>🔍</span>
+          {scavengeReady ? "Scavenge Now!" : "Scavenging…"}
+        </button>
+
+        <p className="text-xs text-gray-600 text-center mt-2">
+          Cooldown: {(computeScavengeCooldown(state) / 1000).toFixed(0)}s
+          {state.upgrades.scavengerPack > 0 && ` · Pack Tier ${state.upgrades.scavengerPack} active`}
+        </p>
+      </div>
+
+      {/* ── BUNKER UPGRADES ── */}
+      <div className="bg-gray-900 border border-gray-700 rounded-2xl p-4">
+        <p className="text-xs text-gray-500 uppercase tracking-widest mb-3">Bunker Upgrades</p>
+        <div className="space-y-3">
+          {UPGRADE_INFO.map(({ key, icon, name, desc }) => {
+            const tier = state.upgrades[key];
+            const maxed = tier >= 3;
+            const costs = UPGRADE_COSTS[key]!;
+            const cost = maxed ? 0 : costs[tier];
+            const canAfford = state.gold >= cost;
+            return (
+              <div key={key} className="flex items-center gap-3 bg-gray-800 rounded-xl p-3">
+                <span className="text-2xl shrink-0">{icon}</span>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2 mb-1">
+                    <p className="text-sm font-bold text-gray-200">{name}</p>
+                    <div className="flex gap-1">
+                      {[0, 1, 2].map((i) => (
+                        <div
+                          key={i}
+                          className={`w-2 h-2 rounded-full ${i < tier ? "bg-amber-400" : "bg-gray-700"}`}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                  {!maxed && (
+                    <p className="text-xs text-gray-500 leading-tight">{desc(tier)}</p>
+                  )}
+                  {maxed && (
+                    <p className="text-xs text-amber-400 font-bold">MAXED OUT</p>
+                  )}
+                </div>
+                <button
+                  disabled={maxed || !canAfford}
+                  onClick={() => dispatch({ type: "BUY_UPGRADE", upgrade: key })}
+                  className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                    maxed
+                      ? "bg-gray-700 text-gray-500 cursor-not-allowed"
+                      : canAfford
+                        ? "bg-amber-600 hover:bg-amber-500 text-white"
+                        : "bg-gray-700 text-gray-500 cursor-not-allowed"
+                  }`}
+                >
+                  {maxed ? "MAX" : `${cost}g`}
+                </button>
+              </div>
+            );
+          })}
         </div>
       </div>
 
