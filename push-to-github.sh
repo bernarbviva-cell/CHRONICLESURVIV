@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -e
 
-REPO_URL="https://${GITHUB_PAT}@github.com/bernarbviva-cell/CHRONICLESURVIV.git"
+REPO_URL="https://${GITHUB_PERSONAL_ACCESS_TOKEN}@github.com/bernarbviva-cell/CHRONICLESURVIV.git"
 
 echo "=== Pushing project to GitHub ==="
 
