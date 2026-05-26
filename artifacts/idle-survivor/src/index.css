@@ -1,0 +1,99 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --color-background: hsl(var(--background));
+  --color-foreground: hsl(var(--foreground));
+  --color-border: hsl(var(--border));
+  --color-input: hsl(var(--input));
+  --color-ring: hsl(var(--ring));
+  --color-card: hsl(var(--card));
+  --color-card-foreground: hsl(var(--card-foreground));
+  --color-card-border: hsl(var(--card-border));
+  --color-popover: hsl(var(--popover));
+  --color-popover-foreground: hsl(var(--popover-foreground));
+  --color-popover-border: hsl(var(--popover-border));
+  --color-primary: hsl(var(--primary));
+  --color-primary-foreground: hsl(var(--primary-foreground));
+  --color-secondary: hsl(var(--secondary));
+  --color-secondary-foreground: hsl(var(--secondary-foreground));
+  --color-muted: hsl(var(--muted));
+  --color-muted-foreground: hsl(var(--muted-foreground));
+  --color-accent: hsl(var(--accent));
+  --color-accent-foreground: hsl(var(--accent-foreground));
+  --color-destructive: hsl(var(--destructive));
+  --color-destructive-foreground: hsl(var(--destructive-foreground));
+  --font-sans: var(--app-font-sans);
+  --font-mono: var(--app-font-mono);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+:root {
+  /* Post-apocalyptic dark theme */
+  --background: 220 15% 7%;       /* near-black blue-gray */
+  --foreground: 40 15% 88%;       /* warm off-white */
+  --border: 220 15% 18%;
+  --input: 220 15% 18%;
+  --ring: 38 92% 50%;             /* amber ring */
+  --card: 220 15% 11%;
+  --card-foreground: 40 15% 88%;
+  --card-border: 220 15% 20%;
+  --popover: 220 15% 11%;
+  --popover-foreground: 40 15% 88%;
+  --popover-border: 220 15% 20%;
+  --primary: 38 92% 50%;          /* amber */
+  --primary-foreground: 220 15% 7%;
+  --secondary: 220 15% 18%;
+  --secondary-foreground: 40 15% 88%;
+  --muted: 220 15% 15%;
+  --muted-foreground: 220 10% 50%;
+  --accent: 25 95% 40%;           /* dark orange */
+  --accent-foreground: 40 15% 95%;
+  --destructive: 0 72% 51%;       /* red */
+  --destructive-foreground: 0 0% 98%;
+
+  --app-font-sans: 'Inter', system-ui, -apple-system, sans-serif;
+  --app-font-mono: 'JetBrains Mono', 'Fira Code', Menlo, monospace;
+  --radius: 0.75rem;
+}
+
+@layer base {
+  * {
+    box-sizing: border-box;
+  }
+
+  html, body, #root {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    background-color: hsl(220 15% 7%);
+  }
+
+  body {
+    font-family: var(--app-font-sans);
+    color: hsl(40 15% 88%);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  /* Custom scrollbar */
+  ::-webkit-scrollbar {
+    width: 4px;
+    height: 4px;
+  }
+  ::-webkit-scrollbar-track {
+    background: hsl(220 15% 10%);
+  }
+  ::-webkit-scrollbar-thumb {
+    background: hsl(220 15% 25%);
+    border-radius: 2px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: hsl(38 92% 40%);
+  }
+}
