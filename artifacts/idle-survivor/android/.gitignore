@@ -92,10 +92,9 @@ lint/tmp/
 # Cordova plugins for Capacitor
 capacitor-cordova-android-plugins
 
-# Copied web assets
-app/src/main/assets/public
-
-# Generated Config files
-app/src/main/assets/capacitor.config.json
-app/src/main/assets/capacitor.plugins.json
-app/src/main/res/xml/config.xml
+# NOTE: Web assets and Capacitor config files are intentionally committed
+# so the repo can be opened directly in Android Studio without any build step.
+# app/src/main/assets/public  <-- DO NOT ignore, must be in git
+# app/src/main/assets/capacitor.config.json  <-- DO NOT ignore
+# app/src/main/assets/capacitor.plugins.json  <-- DO NOT ignore
+# app/src/main/res/xml/config.xml  <-- DO NOT ignore
